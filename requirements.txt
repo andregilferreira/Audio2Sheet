@@ -1,0 +1,42 @@
+# Python 3.11 recommended (basic-pitch / demucs do not support 3.13+ reliably)
+#
+# Install in TWO steps (see README):
+#   pip install -r requirements.txt
+#   pip install --no-deps basic-pitch==0.4.0
+# basic-pitch declares TensorFlow 2.15 as a hard dependency on Windows/Linux + Python 3.11,
+# which conflicts with Streamlit's protobuf. It runs fine on its bundled ONNX model, so we
+# install it without deps and list its real runtime dependencies here instead.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+numpy<2
+scipy
+soundfile
+librosa>=0.10
+pretty_midi
+music21>=9
+pytest
+
+# basic-pitch runtime deps (ONNX backend)
+onnxruntime
+mir-eval>=0.6
+resampy>=0.2.2,<0.4.3
+scikit-learn
+typing-extensions
+
+# --stem: Demucs source separation (CPU torch)
+torch
+torchaudio
+demucs
+
+# --search: YouTube search/download + bundled ffmpeg (no system install needed)
+yt-dlp
+imageio-ffmpeg
+
+# --lyrics, web UI
+requests
+pyphen
+streamlit
+
+# Optional: CREPE pitch tracker for --mono --mono-engine crepe (pulls in TensorFlow, large;
+# install it in a separate venv if you also use the Streamlit app)
+# crepe

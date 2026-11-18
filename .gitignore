@@ -1,0 +1,15 @@
+# environments (live outside OneDrive, see README)
+.venv/
+venv/
+# generated
+output/
+.work_*/
+__pycache__/
+*.pyc
+.pytest_cache/
+# audio and model caches
+*.wav
+*.mp3
+*.flac
+*.pkl
+.env
