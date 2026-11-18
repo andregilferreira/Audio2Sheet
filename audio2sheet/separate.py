@@ -20,7 +20,7 @@ def model_for_stem(stem: str) -> str:
     return "htdemucs_6s" if any(s in ("guitar", "piano") for s in stem_parts(stem)) else "htdemucs"
 
 
-def separate(wav_path: Path, stem: str, workdir: Path, log=print) -> Path:
+def separate(wav_path: Path, stem: str, workdir: Path, log=print, tracker=None) -> Path:
     """Run Demucs on wav_path and write only the requested stem (or the sum of 'a+b'). Returns the wav path.
     'guitar+other' suits the guitarra portuguesa: htdemucs_6s splits it between those two stems."""
     try:
@@ -39,6 +39,8 @@ def separate(wav_path: Path, stem: str, workdir: Path, log=print) -> Path:
     if not parts or bad:
         raise ValueError(f"Stem '{stem}' not available in {name}: {model.sources}")
 
+    if tracker:
+        tracker.update(message=f"Model '{name}' loaded; reading and resampling the audio ...")
     y, sr = audio.load(wav_path, sr=model.samplerate, mono=False)
     if y.ndim == 1:
         y = np.stack([y, y])
@@ -51,7 +53,10 @@ def separate(wav_path: Path, stem: str, workdir: Path, log=print) -> Path:
 
     log(f"[separate] extracting '{stem}' stem ...")
     with torch.no_grad():
-        sources = apply_model(model, wav[None], device="cpu", split=True, overlap=0.25, progress=False)[0]
+        from .progress import DemucsProgress
+        with DemucsProgress(tracker, f"Separating the {stem.replace('+', ' + ')} stem"):
+            sources = apply_model(model, wav[None], device="cpu", split=True, overlap=0.25,
+                                  progress=tracker is not None)[0]
     sources = sources * std + mean
     out = sum(sources[model.sources.index(s)] for s in parts).cpu().numpy()
 

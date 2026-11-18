@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
+from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
 
@@ -28,20 +29,60 @@ def cached_search(query: str):
     return [asdict(r) for r in search(query)]
 
 
-@st.cache_data(show_spinner=False, max_entries=20)
-def cached_run(opts_items: tuple):
-    """Runs the pipeline; returns ({kind: (filename, bytes)}, info, log lines). Cached per input+options."""
+@st.cache_resource
+def result_cache() -> "OrderedDict":
+    """Finished runs, keyed by input + options (last 20). Not st.cache_data: the run draws live
+    progress on the page, which cached functions would replay."""
+    return OrderedDict()
+
+
+def run_with_progress(opts_items: tuple, duration: float):
+    """Runs the pipeline with a live status box; returns ({kind: (filename, bytes)}, info, log lines)."""
+    cache = result_cache()
+    if opts_items in cache:
+        cache.move_to_end(opts_items)
+        st.success("Same song, section and options as an earlier run - showing that result.")
+        return cache[opts_items]
+
     from audio2sheet.pipeline import run
+    from audio2sheet.progress import fmt_time
+
+    box = st.status("Starting ...", expanded=True)
+    with box:
+        bar = st.progress(0, text="Preparing ...")
+        now = st.empty()
+        steps = st.empty()
+
+    def show(s):
+        pct = int(round(100 * s.fraction))
+        if s.finished:
+            bar.progress(100, text=f"100% - finished in {fmt_time(s.elapsed)}")
+            now.empty()
+        else:
+            left = "estimating time left ..." if s.elapsed < 3 else f"about {fmt_time(s.eta)} left"
+            bar.progress(pct, text=f"{pct}% - {left} - {fmt_time(s.elapsed)} elapsed")
+            now.markdown(f"**{s.label}**  \n{s.message}" if s.label else s.message)
+            box.update(label=f"{s.label or 'Starting'} ... {pct}%")
+        steps.markdown("\n".join(f"- ✓ {label}" + (f" - {summary}" if summary else "") + f" ({fmt_time(secs)})"
+                                 for label, summary, secs in s.done))
 
     opts = Options(**dict(opts_items))
-    opts.extra = {"want_original": True}
+    opts.extra = {"want_original": True, "duration": duration}
     logs = []
-    with tempfile.TemporaryDirectory() as tmp:
-        opts.out = Path(tmp)
-        results = run(opts, log=logs.append)
-        files = {k: (p.name, p.read_bytes()) for k, p in results.items()}
-    info = {k: v for k, v in opts.extra.items() if k != "want_original"}
-    return files, info, logs
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            opts.out = Path(tmp)
+            results = run(opts, log=logs.append, progress=show)
+            files = {k: (p.name, p.read_bytes()) for k, p in results.items()}
+    except Exception:
+        box.update(label="Failed", state="error", expanded=True)
+        raise
+    box.update(label="Done", state="complete", expanded=False)
+    info = {k: v for k, v in opts.extra.items() if k not in ("want_original", "duration")}
+    cache[opts_items] = (files, info, logs)
+    while len(cache) > 20:
+        cache.popitem(last=False)
+    return cache[opts_items]
 
 
 def audio_duration(path: Path) -> float:
@@ -159,8 +200,7 @@ if st.button("Transcribe", type="primary"):
         lyrics_lang=lyrics_lang,
     )
     try:
-        with st.spinner("Working ... (separation and transcription can take a few minutes)"):
-            st.session_state.output = cached_run(tuple(sorted(opts.items())))
+        st.session_state.output = run_with_progress(tuple(sorted(opts.items())), float(source["duration"]))
     except Exception as e:
         st.error(f"Failed: {e}")
         st.session_state.output = None

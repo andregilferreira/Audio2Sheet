@@ -161,7 +161,7 @@ The Streamlit app has the same options, plus a **Profile** dropdown, and accepts
 streamlit run app.py
 ```
 
-Search box → pick a result (or upload a file) → choose a section with the slider → set options in the sidebar → **Transcribe**. You can play the original against the transcription (plus the side-by-side mix) and download PDF / MusicXML / MIDI / tab. Results are cached per song + section + options, so changing back to earlier settings is instant.
+Search box → pick a result (or upload a file) → choose a section with the slider → set options in the sidebar → **Transcribe**. While it runs, a status box shows the current step in plain words (e.g. "Separating the guitar + other stem: chunk 3 of 7"), the % done, the time left and the finished steps with their durations. Instrument separation reports real progress; the other steps are estimated from the audio length. Measured step times are saved in `~\.audio2sheet\timings.json`, so the estimates adapt to your PC. You can play the original against the transcription (plus the side-by-side mix) and download PDF / MusicXML / MIDI / tab. Results are cached per song + section + options, so changing back to earlier settings is instant.
 
 ## Tests
 
