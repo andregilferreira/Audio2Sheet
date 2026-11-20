@@ -45,6 +45,10 @@ class Options:
     lyrics_lang: str = "en_US"          # pyphen hyphenation language, e.g. pt_PT
 
     # Portuguese guitar / fado
+    melody: Optional[str] = None        # split: top voice above split_pitch | track: melody tracker (+ licks)
+                                        # fill: split, plus the tracker where split left holes (melody went low)
+    fill_gap: float = 1.5               # seconds: holes in the split melody at least this long get filled
+    licks: bool = True                  # with melody="track": use the lick model learned from tabs
     split_pitch: Optional[str] = None   # keep the top voice above this pitch, e.g. "E4" (drops viola)
     octave_fix: bool = False            # merge octave doubles from paired courses, fix octave jumps
     tremolo: bool = False               # fast repeats -> sustained note + tremolo mark
@@ -60,7 +64,7 @@ class Options:
 
 
 PROFILES = {
-    "fado-coimbra": dict(stem="guitar+other", split_pitch="E4", octave_fix=True, tremolo=True, rubato=True,
+    "fado-coimbra": dict(stem="guitar+other", melody="fill", split_pitch="E4", octave_fix=True, tremolo=True, rubato=True,
                          tab="guitarra", tuning="coimbra", lyrics_lang="pt_PT"),
 }
 

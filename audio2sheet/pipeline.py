@@ -37,7 +37,7 @@ def _plan(opts: Options) -> list:
     if opts.stem and opts.stem != "none":
         steps.append("separate")
     steps.append("transcribe")
-    if opts.octave_fix or opts.split_pitch or opts.tremolo:
+    if opts.octave_fix or opts.split_pitch or opts.tremolo or opts.melody:
         steps.append("cleanup")
     steps.append("tempo")
     if opts.lyrics and opts.stem == "vocals":
@@ -149,19 +149,36 @@ def _run(opts: Options, log, tr) -> Dict[str, Path]:
             raise ValueError("no notes detected (try another --stem, --mono, or a different section)")
 
         # ---- Portuguese guitar clean-up (concert pitch, before transposition)
-        if opts.octave_fix or opts.split_pitch or opts.tremolo:
+        if opts.octave_fix or opts.split_pitch or opts.tremolo or opts.melody:
             from . import guitarra as gt
+
+            mode = opts.melody or ("split" if opts.split_pitch else None)
+            split = opts.split_pitch or "E4"
             tr.step("cleanup", "Cleaning up: merging octave doubles from the paired strings"
-                               + (f", keeping the melody above {opts.split_pitch}" if opts.split_pitch else "")
+                               + {"split": f", keeping the melody above {split}",
+                                  "fill": f", keeping the melody above {split} and following it where it goes lower",
+                                  "track": ", following the guitarra melody"}.get(mode, "")
                                + (", spotting tremolo" if opts.tremolo else "") + " ...")
             if opts.octave_fix:
                 n0 = len(notes)
                 notes = gt.merge_octave_duplicates(notes)
                 log(f"[guitarra] merged {n0 - len(notes)} octave doubles")
-            if opts.split_pitch:
-                thr = gt.note_to_midi(opts.split_pitch)
-                notes = gt.split_voice(notes, thr)
-                log(f"[guitarra] melody above {opts.split_pitch}: {len(notes)} notes (viola dropped)")
+            if mode in ("track", "fill"):
+                from . import licks
+                model = licks.load() if opts.licks else None
+                tracked = gt.track_melody(notes, model)
+                lm = f" + lick model ({len(model.songs)} tabs)" if model else ""
+                if mode == "track":
+                    notes = tracked
+                    log(f"[guitarra] melody tracker{lm}: {len(notes)} notes (accompaniment dropped)")
+                else:
+                    base = gt.split_voice(notes, gt.note_to_midi(split))
+                    notes = gt.fill_gaps(base, tracked, opts.fill_gap)
+                    log(f"[guitarra] melody above {split}: {len(base)} notes, +{len(notes) - len(base)} from the "
+                        f"melody tracker{lm} where the melody went lower")
+            elif mode == "split":
+                notes = gt.split_voice(notes, gt.note_to_midi(split))
+                log(f"[guitarra] melody above {split}: {len(notes)} notes (viola dropped)")
             if opts.octave_fix:
                 notes = gt.fix_octave_jumps(notes)
             if opts.tremolo:
@@ -231,7 +248,8 @@ def _run(opts: Options, log, tr) -> Dict[str, Path]:
         tr.step("score", "Writing the score: finding the key, placing notes on a 16th-note grid, choosing clefs ...")
         score, k = sc_mod.build_score(notes, bpm, key_obj=key_obj, title=opts.title or name, grid=grid,
                                       to_beats=to_beats, chords=chords, tempo_marks=tempo_marks,
-                                      single_staff=melody_only or bool(opts.split_pitch), log=log)
+                                      single_staff=melody_only or bool(opts.split_pitch) or bool(opts.melody),
+                                      log=log)
         if opts.instrument:
             from .transpose import to_written
             score = to_written(score, opts.instrument, log=log)

@@ -89,9 +89,10 @@ def digits(page):
     return merged
 
 
-def melody(pdf: Path, max_notes: int = 80):
+def columns(pdf: Path, max_cols: int = 10 ** 9):
+    """Every group of simultaneous fret numbers, in reading order: [[(string 1-6, fret, small), ...], ...]."""
     doc = pdfium.PdfDocument(str(pdf))
-    notes = []  # (opt, pitch)
+    out = []
     for page in doc:
         staves = tab_staves(page)
         if not staves:
@@ -108,20 +109,26 @@ def melody(pdf: Path, max_notes: int = 80):
                 s = min(range(6), key=lambda k: abs(ys[k] - y))
                 if abs(ys[s] - y) > sp * 0.4 or int(txt) > 24:
                     continue
-                ev.append((x, LISBOA[s] + int(txt), h < normal * 0.8))
+                ev.append((x, s + 1, int(txt), h < normal * 0.8))
             ev.sort()
             cols = []
-            for x, p, small in ev:
+            for x, s, f, small in ev:
                 if cols and x - cols[-1][0] < 2.5:
-                    cols[-1][1].append((p, small))
+                    cols[-1][1].append((s, f, small))
                 else:
-                    cols.append([x, [(p, small)]])
-            for _, ps in cols:
-                p, small = max(ps)
-                notes.append((small or p < 62, p))  # grace notes and bass-only moments are optional
-            if len(notes) >= max_notes:
-                return notes[:max_notes]
-    return notes
+                    cols.append([x, [(s, f, small)]])
+            out += [c for _, c in cols]
+            if len(out) >= max_cols:
+                return out[:max_cols]
+    return out
+
+
+def melody(pdf: Path, max_notes: int = 80):
+    notes = []  # (opt, pitch)
+    for col in columns(pdf, max_notes):
+        p, small = max((LISBOA[s - 1] + f, small) for s, f, small in col)
+        notes.append((small or p < 62, p))  # grace notes and bass-only moments are optional
+    return notes[:max_notes]
 
 
 def name(p: int) -> str:

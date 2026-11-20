@@ -20,18 +20,20 @@ BOOL = argparse.BooleanOptionalAction
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Convert audio (a file, a YouTube search or a Spotify link) "
                                             "into MIDI, MusicXML and PDF sheet music.")
-    src = p.add_argument_group("input (give a file, --search or --spotify)")
+    src = p.add_argument_group("input (give a file, --search, --spotify or --artist)")
     src.add_argument("input", nargs="?", type=Path, help="audio file (mp3/wav/flac/ogg)")
     src.add_argument("--search", metavar="QUERY", help='search YouTube, e.g. "Artist - Song title"')
     src.add_argument("--spotify", metavar="URL|NAME", help="Spotify track link (or name): used only for "
                      "artist + title; the audio is downloaded from YouTube")
+    src.add_argument("--artist", metavar="NAME", help="list the artist's 10 most-listened-to songs, pick one "
+                     "(audio from YouTube)")
     src.add_argument("--auto", action="store_true", help="take the first search result without asking")
     src.add_argument("--keep-audio", action="store_true", help="keep the downloaded wav in --out")
     src.add_argument("--start", type=float, help="section start in seconds")
     src.add_argument("--end", type=float, help="section end in seconds")
 
     p.add_argument("--profile", choices=sorted(PROFILES), help="preset; explicit flags override its values. "
-                   "fado-coimbra = --stem guitar+other --split-pitch E4 --octave-fix --tremolo --rubato "
+                   "fado-coimbra = --stem guitar+other --melody fill --split-pitch E4 --octave-fix --tremolo --rubato "
                    "--tab guitarra --tuning coimbra")
 
     tr = p.add_argument_group("transcription")
@@ -56,6 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
     gp = p.add_argument_group("Portuguese guitar / fado")
     gp.add_argument("--split-pitch", metavar="NOTE", help="keep only the top voice at/above this pitch "
                     "(e.g. E4) - separates guitarra from viola")
+    gp.add_argument("--melody", choices=["split", "fill", "track"], help="split: top voice above --split-pitch; "
+                    "fill: split, plus the melody tracker where the melody goes below it (profile default); "
+                    "track: melody tracker only, no split")
+    gp.add_argument("--fill-gap", type=float, default=1.5, help="with --melody fill: fill holes at least this many "
+                    "seconds long (default 1.5)")
+    gp.add_argument("--licks", action=BOOL, help="use the lick model learned from tabs (with --melody track; on by default)")
     gp.add_argument("--octave-fix", action=BOOL, help="merge octave doubles (paired courses), fix octave jumps")
     gp.add_argument("--tremolo", action=BOOL, help="fast repeated notes -> one note with a tremolo mark")
     gp.add_argument("--tremolo-rate", type=float, default=8.0, help="repeats per second that count as tremolo")
@@ -83,6 +91,8 @@ def options_from_args(a: argparse.Namespace) -> Options:
                    bpm=a.bpm, key=a.key, chords=a.chords, lead_sheet=a.lead_sheet, simplify=a.simplify,
                    transpose=a.transpose, instrument=a.instrument, tab=a.tab, capo=a.capo,
                    tuning=a.tuning, max_fret=a.max_fret,
+                   melody=a.melody, fill_gap=a.fill_gap,
+                   licks=a.licks is not False,
                    split_pitch=a.split_pitch, octave_fix=bool(a.octave_fix), tremolo=bool(a.tremolo),
                    tremolo_rate=a.tremolo_rate, rubato=bool(a.rubato),
                    render=a.render, compare=a.compare, soundfont=a.soundfont,
@@ -108,11 +118,27 @@ def resolve_search(opts: Options, query: str, auto: bool) -> None:
     opts.lyrics_query = opts.lyrics_query or query
 
 
+def pick_artist_track(name: str, auto: bool) -> str:
+    from audio2sheet.artists import top_tracks
+    from audio2sheet.fetch import choose
+
+    artist, tracks = top_tracks(name)
+    print(f"Most listened-to songs by {artist} ({tracks[0].source if tracks else '-'}):")
+    for i, t in enumerate(tracks, 1):
+        d = int(t.duration or 0)
+        print(f"  {i:2d}. {t.title}  |  {t.album}  |  {d // 60}:{d % 60:02d}")
+    if not tracks:
+        raise RuntimeError(f"no tracks found for {artist}")
+    t = choose(tracks, auto=auto)
+    print(f"-> {t.query}")
+    return t.query
+
+
 def main(argv=None) -> int:
     parser = build_parser()
     a = parser.parse_args(argv)
-    if sum(map(bool, (a.input, a.search, a.spotify))) != 1:
-        parser.error("give exactly one of: an input audio file, --search or --spotify")
+    if sum(map(bool, (a.input, a.search, a.spotify, a.artist))) != 1:
+        parser.error("give exactly one of: an input audio file, --search, --spotify or --artist")
     opts = options_from_args(a)
     from audio2sheet.pipeline import run
 
@@ -121,6 +147,8 @@ def main(argv=None) -> int:
         if a.spotify:
             from audio2sheet.spotify import resolve
             query = resolve(a.spotify)
+        if a.artist:
+            query = pick_artist_track(a.artist, a.auto)
         if query:
             resolve_search(opts, query, a.auto)
         results = run(opts)

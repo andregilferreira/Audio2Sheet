@@ -65,6 +65,14 @@ The tool shows the top 5 YouTube results (title, channel, duration) and asks you
 | `--keep-audio` | keep the downloaded wav (or the section) in `--out` |
 | `--start S` / `--end S` | transcribe only this section, in seconds (also works for local files) |
 
+### From an artist (top 10)
+
+```powershell
+python transcribe.py --artist "Carlos Paredes" --profile fado-coimbra --start 0 --end 45
+```
+
+Lists the artist's 10 most-listened-to songs, you pick one, then the YouTube search runs as usual (`--auto` takes the most popular). The ranking comes from Deezer's free public API (no key). With working `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` it uses Spotify's top tracks instead, and falls back to Deezer if Spotify fails. In the web app this is the **Artist: top 10** tab.
+
 ffmpeg: a system `ffmpeg` on PATH is used if present. Otherwise the bundled one from `imageio-ffmpeg` is used, so nothing extra needs installing.
 
 Troubleshooting: if downloads start failing with "Unable to extract", "signature" or 403 errors, YouTube changed something. Update yt-dlp with `pip install -U yt-dlp`, and the tool will suggest that too.
@@ -146,14 +154,58 @@ python transcribe.py fado.wav --stem guitar+other --split-pitch E4 --octave-fix 
 |---|---|
 | `--spotify URL\|NAME` | Uses Spotify only for the artist and title, then searches YouTube for the audio. Audio is never downloaded from Spotify. With `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` set it uses the Web API, otherwise it reads the public track page. |
 | `--stem guitar+other` | Demucs `htdemucs_6s` guitar + other stems summed. The model splits the guitarra between the two; the guitar stem alone lost most of the melody (29% vs 75% of the notes on the Balada 88/89 intro). `--stem guitar` still works |
-| `--split-pitch E4` | Keeps the top voice at or above this pitch (the guitarra) and drops viola chords and bass. Short dips below it inside a run are kept |
+| `--melody fill` | Default of the profile. Keeps the top voice above `--split-pitch`, and where that leaves a hole of `--fill-gap` seconds or more (1.5 by default), the melody tracker fills it. This is for pieces whose melody drops below the split, like Paredes' Verdes Anos, which otherwise came out with long stretches missing |
+| `--melody track` | Melody tracker only: follows the guitarra line through the viola accompaniment with a beam search (loudness, register relative to the surrounding melody, leap size, licks). No split at all |
+| `--licks` / `--no-licks` | With `--melody fill`/`track`: the tracker also prefers phrases from the lick model (below). On by default |
+| `--split-pitch E4` | Keeps the top voice at or above this pitch and drops viola chords and bass. Short dips below it inside a run are kept. Alone it's `--melody split`; with the profile it sets the split used by `fill` |
 | `--octave-fix` | Merges simultaneous octave doubles from the paired courses and folds isolated octave jumps back |
 | `--tremolo`, `--tremolo-rate 8` | Fast same-pitch repeats (more than 8 per second) become one sustained note with a tremolo mark (`~` in the ASCII tab) |
 | `--rubato` | Variable tempo map from beat tracking, with tempo marks where the tempo changes more than 8%. Uses madmom if installed, otherwise librosa. `--bpm` turns it off |
 | `--tab guitarra --tuning coimbra\|lisboa` | 6-course tab. Coimbra A4 G4 D4 A3 G3 C3, Lisboa B4 A4 E4 B3 A3 D3 (1st→6th course). The fingering minimises hand shifts. `--max-fret` defaults to 17 |
-| `--profile fado-coimbra` | Turns all of the above on (Coimbra tuning, split at E4, lyrics language pt_PT). Explicit flags override the preset, e.g. `--no-tremolo` |
+| `--profile fado-coimbra` | Turns all of the above on (Coimbra tuning, `--melody fill` with split at E4, lick model, lyrics language pt_PT). Explicit flags override the preset, e.g. `--no-tremolo` |
 
 The Streamlit app has the same options, plus a **Profile** dropdown, and accepts a Spotify link in the search box.
+
+### Lick model (learning from tabs)
+
+Coimbra pieces reuse the same phrases: runs, turns, trills, cadences. `tools/build_licks.py` reads every tab it can and counts which melodic moves follow each other (interval n-grams, so the key and tuning don't matter). The result, `audio2sheet/data/licks.json`, steers the melody tracker towards phrases that really occur in this repertoire.
+
+Measured leave-one-out on the 8 reference songs (`tools/eval_melody.py`, mean F-score of the melody notes): old split, tracker only, and split + tracker in the holes all score about 0.58. Results per song move by a few points either way. With only 9 readable tabs the lick model doesn't measurably help yet. More tabs should help it.
+
+### Fingering model (which string, which fret)
+
+The same note can be played on 2–3 courses. `tools/build_licks.py` also counts which string/fret the tab PDFs use for each note and saves it in `audio2sheet/data/fingering.json`. The tab writer uses it automatically for guitarra tunings (Coimbra and Lisboa share the same intervals, so one model serves both). Measured leave-one-out on the 9 tab PDFs (`tools/eval_fingering.py`), the share of melody notes on the same string and fret as the published tab:
+
+| | All tabs | Verdes Anos |
+|---|---|---|
+| Hand-position rule only | 53% | 52% |
+| With the fingering model | 87% | 96% |
+
+For example, the opening of Verdes Anos is now 7-5-3 on the 2nd course, as Paredes plays it, instead of 5-3-1 on the 1st.
+
+To teach it more, put tabs in `tabs/licks/` (ASCII `.txt`, `.musicxml`/`.mxl`, `.mid`) or tab PDFs in `tabs/Pautas/`, then run:
+
+```powershell
+python tools/build_licks.py          # rebuild audio2sheet/data/licks.json and fingering.json
+python tools/eval_melody.py          # check: old split vs tracker vs tracker + licks, leave-one-out
+python tools/eval_fingering.py       # check: string/fret choice vs the published tabs, leave-one-out
+```
+
+PDFs only work when their fret numbers are real text (MuseScore / Guitar Pro exports). Scanned or outlined PDFs are skipped. Don't put the app's own transcriptions in `tabs/licks/`, or it will learn its own mistakes. The evaluation always trains without the song it scores.
+
+## Sheet music ↔ tab
+
+```powershell
+python convert_tab.py my_tab.txt                                  # tab -> sheet music (tuning read from the tab)
+python convert_tab.py my_tab.txt --tuning lisboa --bpm 70 --beats 3
+python convert_tab.py score.musicxml --tab guitarra --tuning coimbra   # sheet music -> tab
+python convert_tab.py score.mid --tab guitar --capo 2 --melody-only
+```
+
+- **Tab → sheet**: reads ASCII tabs, both this app's (exact rhythm) and the usual internet ones (`e|---3---|`). Rhythm in those is estimated from note spacing inside each bar, rounded to 16ths. Writes MusicXML (notation plus the original tab with its fingering), MIDI and PDF. Tuning is detected from the header or the string names (`e B G D A E` = guitar, 4 strings = bass), or set with `--tuning guitar|bass|coimbra|lisboa`.
+- **Sheet → tab**: reads MusicXML (`.musicxml`, `.mxl`, `.xml`, e.g. exported from MuseScore) or MIDI and writes an ASCII tab and MusicXML with a TAB staff, for guitar, bass or guitarra. The fingering is the same one the transcriber uses, with the fewest hand shifts. `--part N` picks one part of the score and `--transpose N` shifts it first.
+
+In the web app: sidebar **Mode → Convert sheet ↔ tab**. You can also paste a tab there. PDF and image scores aren't read (that needs optical music recognition); export them to MusicXML first.
 
 ## Web UI
 

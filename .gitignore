@@ -13,3 +13,5 @@ __pycache__/
 *.flac
 *.pkl
 .env
+# PDF parsing cache (tools/build_licks.py)
+tabs/Pautas/.pdf_melodies.json

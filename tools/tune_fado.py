@@ -65,7 +65,7 @@ def notes_from(out: dict, onset: float, frame: float, min_ms: float) -> list:
 
     _, ev = model_output_to_notes(out, onset, frame, min_note_len=max(1, int(round(min_ms / 1000 * FPS))),
                                   include_pitch_bends=False)
-    return sort_notes(Note(float(s), float(e), int(p), 100) for s, e, p, a, *_ in ev if e - s >= min_ms / 1000 * 0.9)
+    return sort_notes(Note(float(s), float(e), int(p), int(round(80 + 47 * min(1.0, float(a))))) for s, e, p, a, *_ in ev if e - s >= min_ms / 1000 * 0.9)
 
 
 def melody(notes, split, bridge, window, tremolo):

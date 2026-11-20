@@ -28,6 +28,8 @@ def slug(name: str) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
+    ap.add_argument("--max-seconds", type=float, default=150,
+                    help="only the start of each recording (the references cover the opening); 0 = all")
     a = ap.parse_args()
     songs = {k: v for k, v in json.loads((ROOT / "tabs/reference/songs.json").read_text(encoding="utf-8")).items()
              if not k.startswith("_") and any(o.strip().lower() in k.lower() for o in a.only.split(","))}
@@ -41,7 +43,14 @@ def main():
                 tmp = download_wav(url, work.parent, name=s, log=lambda *_: None)
                 if Path(tmp) != wav:
                     Path(tmp).replace(wav)
-            inputs = stems(wav, work)
+            src = wav
+            if a.max_seconds:
+                from audio2sheet import audio
+                src = work.parent / f"{s}_head.wav"
+                if not src.exists():
+                    y, sr = audio.load(wav, sr=None, mono=False, end=a.max_seconds)
+                    audio.save(src, y, sr)
+            inputs = stems(src, work)
             for k, v in inputs.items():
                 model_output(v, work)
             print(f"OK   {s}", flush=True)

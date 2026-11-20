@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
 from typing import List, Optional, Union
 
 import numpy as np
@@ -86,6 +88,105 @@ def split_voice(notes: List[Note], split_pitch: int, window: float = 0.05, bridg
         if a.end > b.start:
             a.end = max(a.start + 0.01, b.start)
     return mel
+
+
+@dataclass
+class TrackParams:
+    """Weights of the melody tracker. Tuned with tools/eval_melody.py (leave-one-out over tabs/reference)."""
+    floor: int = 55            # G3: candidates below this are never melody (viola bass / chords)
+    bias: float = 1.0          # reward for each note taken into the melody (vs. treating it as accompaniment)
+    w_vel: float = 2.0         # louder notes are more likely melody
+    w_top: float = 0.3         # the highest note of a simultaneous group is more likely melody
+    w_dur: float = 0.5         # longer notes (seconds, capped at 1) are more likely melody
+    w_low: float = 0.6         # per semitone below the local register floor: low notes are usually accompaniment
+    soft_floor: int = 64       # E4: fixed register floor when below is None
+    below: Optional[int] = 4   # adaptive floor = local melody register (`reg_pct` percentile of the top voice
+    reg_pct: float = 75.0      # within +-reg_window s) minus this many semitones
+    reg_window: float = 5.0
+    w_leap: float = 0.5        # per semitone of leap beyond a 4th
+    w_lick: float = 0.5        # weight of the lick model's log-probability
+    phrase_gap: float = 1.2    # seconds of silence after which leaps/licks start fresh
+    beam: int = 64
+
+
+def _register_floors(clusters, p: "TrackParams") -> List[float]:
+    if p.below is None:
+        return [p.soft_floor] * len(clusters)
+    t = np.array([c[0].start for c in clusters])
+    tops = np.array([max(n.pitch for n in c) for c in clusters], dtype=float)
+    lo = np.searchsorted(t, t - p.reg_window)
+    hi = np.searchsorted(t, t + p.reg_window, side="right")
+    return [float(np.percentile(tops[a:b], p.reg_pct)) - p.below for a, b in zip(lo, hi)]
+
+
+def track_melody(notes: List[Note], model=None, params: Optional[TrackParams] = None,
+                 window: float = 0.05) -> List[Note]:
+    """Pick the guitarra melody out of polyphonic notes with a beam search.
+
+    At each group of simultaneous onsets the tracker either takes one note into the melody or treats the
+    whole group as accompaniment. A note's score combines loudness, length, being on top, register, the
+    size of the leap from the previous melody note and (with `model`, a licks.LickModel) how typical the
+    resulting interval pattern is. Unlike split_voice, no fixed split pitch: a melody that dips to A3
+    stays in, a high viola chord tone that breaks the line goes out.
+    """
+    p = params or TrackParams()
+    clusters = _clusters(notes, window)
+    if not clusters:
+        return []
+    floors = _register_floors(clusters, p)
+    n_ctx = max(1, model.order - 1) if model is not None else 1
+    # hypothesis key: (last pitch, recent intervals) -> (score, last end time, backpointer chain)
+    beams: dict = {(None, ()): (0.0, -1e9, None)}
+    for cl, soft_floor in zip(clusters, floors):
+        top = max(n.pitch for n in cl)
+        cands = [n for n in cl if n.pitch >= p.floor]
+        new: dict = {}
+
+        def push(key, val):
+            if key not in new or val[0] > new[key][0]:
+                new[key] = val
+
+        for (last, ctx), (sc, last_end, chain) in beams.items():
+            push((last, ctx), (sc, last_end, chain))                         # group = accompaniment
+            for n in cands:
+                gain = p.bias + p.w_vel * (n.velocity - 80) / 47 + p.w_dur * min(1.0, n.duration) \
+                    + (p.w_top if n.pitch == top else 0.0) - p.w_low * max(0, soft_floor - n.pitch)
+                fresh = last is None or n.start - last_end > p.phrase_gap
+                new_ctx = ()
+                if not fresh:
+                    iv = n.pitch - last
+                    gain -= p.w_leap * max(0, abs(iv) - 5)
+                    if model is not None and p.w_lick:
+                        gain += p.w_lick * (model.logprob(ctx, iv) + math.log(25))   # 0 = as likely as a uniform guess
+                    new_ctx = (ctx + (max(-12, min(12, iv)),))[-n_ctx:]
+                push((n.pitch, new_ctx), (sc + gain, n.end, (n, chain)))
+        beams = dict(sorted(new.items(), key=lambda kv: -kv[1][0])[:p.beam])
+    best = max(beams.values(), key=lambda v: v[0])[2]
+    mel = []
+    while best:
+        mel.append(best[0].copy())
+        best = best[1]
+    mel.reverse()
+    for a, b in zip(mel, mel[1:]):            # monophonic line: no overlaps
+        if a.end > b.start:
+            a.end = max(a.start + 0.01, b.start)
+    return mel
+
+
+def fill_gaps(base: List[Note], extra: List[Note], min_gap: float = 1.0, margin: float = 0.15) -> List[Note]:
+    """Keep `base` (e.g. split_voice) and add the notes of `extra` (e.g. track_melody) that fall inside holes
+    of base longer than min_gap seconds: where the melody went below the split pitch and split_voice lost it."""
+    base = sort_notes(base)
+    edges = [-1e9] + [n.start for n in base] + [1e9]
+    ends = [-1e9] + [n.end for n in base] + [1e9]
+    holes = [(ends[i] + margin, edges[i + 1] - margin) for i in range(len(edges) - 1)
+             if edges[i + 1] - max(edges[i], ends[i]) >= min_gap]
+    add = [n.copy() for n in extra if any(a <= n.start <= b for a, b in holes)]
+    out = sort_notes(base + add)
+    for a, b in zip(out, out[1:]):
+        if a.end > b.start:
+            a.end = max(a.start + 0.01, b.start)
+    return out
 
 
 def fix_octave_jumps(melody: List[Note], min_jump: int = 10, near: int = 7) -> List[Note]:

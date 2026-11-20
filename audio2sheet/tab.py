@@ -89,8 +89,14 @@ def _shift_cost(h1: int, h2: int) -> float:
     return d + (0.5 if d else 0.0)                  # any shift costs, big ones more
 
 
-def assign_frets(events: List[Event], tun: Tuning, capo: int = 0, log=print) -> List[Event]:
-    """Fill ev.tab (and fold out-of-range pitches by octaves). Minimises hand-position changes."""
+def assign_frets(events: List[Event], tun: Tuning, capo: int = 0, log=print, fingering="auto",
+                 w_string: float = 2.0) -> List[Event]:
+    """Fill ev.tab (and fold out-of-range pitches by octaves). Minimises hand-position changes and, with a
+    fingering model (default for guitarra tunings: the one learned from tab PDFs, see fingering.py),
+    prefers the strings real tabs use for each note."""
+    if fingering == "auto":
+        from . import fingering as fg
+        fingering = fg.load() if fg.fits(tun.strings) else None
     opens = [o + capo for o in tun.strings]
     lo, hi = min(opens), max(opens) + tun.max_fret - capo
     shifted = 0
@@ -115,7 +121,13 @@ def assign_frets(events: List[Event], tun: Tuning, capo: int = 0, log=print) -> 
         return events
     states_all = [[(ci, h) for ci, c in enumerate(cands_all[i]) for h in _hand_positions(c, tun.max_span, max_pos)]
                   for i in idx]
-    local = lambda i, st: _local_cost(cands_all[i][st[0]]) + 0.05 * st[1]
+    def local(i, st):
+        combo = cands_all[i][st[0]]
+        c = _local_cost(combo) + 0.05 * st[1]
+        if fingering is not None and w_string:
+            c -= w_string * sum(fingering.logp(s, f, opens) for s, f in combo)
+        return c
+
     cost = [local(idx[0], st) for st in states_all[0]]
     back = []
     for k in range(1, len(idx)):
