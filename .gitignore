@@ -15,3 +15,6 @@ __pycache__/
 .env
 # PDF parsing cache (tools/build_licks.py)
 tabs/Pautas/.pdf_melodies.json
+
+# local tab PDFs and reference transcriptions (copyrighted, not published)
+tabs/

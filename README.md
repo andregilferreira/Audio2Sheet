@@ -1,8 +1,24 @@
 # Audio2Sheet
 
-Turn an audio file into sheet music: **MIDI**, **MusicXML** and (if MuseScore is installed) **PDF**.
+**Turn any recording into sheet music and guitar tabs.** Give it an audio file, a YouTube search or a Spotify link. It isolates the instrument, transcribes the notes and exports **MIDI, MusicXML and PDF**, with chord symbols and tablature.
 
-Pipeline: optional stem separation (Demucs) → note transcription (basic-pitch, or pyin/CREPE for a single melody) → music21 (tempo, key, 16th-note quantization, treble/bass clef) → export.
+![Audio2Sheet web app](docs/screenshots/app.png)
+
+## Highlights
+- **Full pipeline:** stem separation (Demucs) → note transcription (basic-pitch, or pyin/CREPE for single melodies) → tempo, key and quantisation (music21) → export.
+- **Chord recognition:** beat-synced chroma features, chord templates and Viterbi smoothing.
+- **Tab fingering by dynamic programming:** picks string and fret so the hand moves as little as possible.
+- **Portuguese guitar mode (Coimbra fado):** follows the melody through the accompaniment with a beam search, and learns fingering from published tabs. Fingering matches the published tab **87%** of the time, up from 53% with the rule-based method (leave-one-out evaluation).
+- **Web app (Streamlit)** with live progress, A/B listening against the original, and downloads.
+- **Tested:** pytest suite with synthesised audio, no network needed.
+
+## Tech
+Python 3.11 · PyTorch / Demucs · basic-pitch (ONNX) · librosa · music21 · Streamlit · yt-dlp · pytest
+
+## What I learned
+<!-- Write 2–3 sentences in your own words: e.g. what was hardest (melody vs accompaniment), why you measured with leave-one-out, what you'd do next. -->
+
+---
 
 ## Install
 
@@ -182,6 +198,8 @@ The same note can be played on 2–3 courses. `tools/build_licks.py` also counts
 | With the fingering model | 87% | 96% |
 
 For example, the opening of Verdes Anos is now 7-5-3 on the 2nd course, as Paredes plays it, instead of 5-3-1 on the 1st.
+
+The tab PDFs and reference transcriptions used to build and evaluate these models are not included in this repository (they are copyrighted scores). The trained models (`licks.json`, `fingering.json`) are.
 
 To teach it more, put tabs in `tabs/licks/` (ASCII `.txt`, `.musicxml`/`.mxl`, `.mid`) or tab PDFs in `tabs/Pautas/`, then run:
 
