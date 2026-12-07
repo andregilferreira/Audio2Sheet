@@ -16,7 +16,9 @@
 Python 3.11 · PyTorch / Demucs · basic-pitch (ONNX) · librosa · music21 · Streamlit · yt-dlp · pytest
 
 ## What I learned
-<!-- Write 2–3 sentences in your own words: e.g. what was hardest (melody vs accompaniment), why you measured with leave-one-out, what you'd do next. -->
+- **Hard problems are often not where they look.** When a fado piece came out "completely wrong", most of the notes were actually right: the real fault was which string and fret the tab put them on. Measuring before fixing pointed me at the right problem.
+- **Data beat my hand-written rules.** Learning string and fret choices from published tabs raised the match with the real tab from 53% to 87%, where tuning the rule by hand had stalled.
+- **Honest evaluation matters.** I test each song with a model that never saw that song (leave-one-out). Done that way, several melody-tracking ideas that looked better turned out to score the same (about 0.58), and the README says so.
 
 ---
 
