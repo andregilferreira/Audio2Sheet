@@ -1,5 +1,7 @@
 # Audio2Sheet
 
+[![Tests](https://github.com/andregilferreira/Audio2Sheet/actions/workflows/tests.yml/badge.svg)](https://github.com/andregilferreira/Audio2Sheet/actions/workflows/tests.yml)
+
 **Turn any recording into sheet music and guitar tabs.** Give it an audio file, a YouTube search or a Spotify link. It isolates the instrument, transcribes the notes and exports **MIDI, MusicXML and PDF**, with chord symbols and tablature.
 
 ![Audio2Sheet web app](docs/screenshots/app.png)
