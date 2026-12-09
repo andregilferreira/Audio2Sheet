@@ -151,3 +151,37 @@ def test_full_options(tmp_path):
     s = converter.parse(str(res["musicxml"]))
     assert len(s.parts) == 2
     assert "e |" in res["tab"].read_text() or "e|" in res["tab"].read_text()
+
+
+def test_parts_padded_to_same_length(tmp_path):
+    """MuseScore rejects a score whose parts have different measure counts ("Incomplete measure")."""
+    import re
+
+    from music21 import note, stream
+
+    from audio2sheet.score import write_musicxml
+
+    sc = stream.Score()
+    for bars in (3, 2):
+        p = stream.Part()
+        for _ in range(bars):
+            p.append(note.Note("C4", quarterLength=4))
+        sc.insert(0, p)
+    sc = sc.makeNotation()
+    xml = write_musicxml(sc, tmp_path / "pad.musicxml").read_text(encoding="utf-8")
+    parts = re.findall(r"<part id=.*?</part>", xml, re.S)
+    assert [len(re.findall(r"<measure ", p)) for p in parts] == [3, 3]
+    assert xml.count("light-heavy") == 2      # one final barline per part, at the end
+
+
+def test_spelling_in_minor_keys():
+    """No stray natural signs; the leading tone stays sharp in a flat minor key (C#, not Db, in D minor)."""
+    from audio2sheet.score import build_score
+
+    melody = [65, 65, 64, 62, 61, 62, 70, 69]          # F F E D C# D Bb A
+    notes = [Note(start=i * 0.5, end=i * 0.5 + 0.45, pitch=p) for i, p in enumerate(melody)]
+    sc, _ = build_score(notes, 120, key_obj=parse_key("D minor"), log=lambda *a: None)
+    shown = [(n.pitch.name, bool(n.pitch.accidental and n.pitch.accidental.displayStatus))
+             for n in sc.recurse().notes]
+    assert ("C#", True) in shown
+    assert not any(name in ("F", "E", "D", "A") and disp for name, disp in shown)

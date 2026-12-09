@@ -105,8 +105,12 @@ def quantize_events(notes: Sequence[Note], to_beats, div: int) -> List[Event]:
 
 
 def _spell(p, k):
-    if k.sharps < 0 and p.accidental is not None and p.accidental.alter > 0:
-        p.getEnharmonic(inPlace=True)
+    if p.accidental is not None and p.accidental.name == "natural":
+        p.accidental = None   # music21 sets an explicit natural on MIDI pitches; it would print as ♮ signs
+        return
+    leading_tone = k.mode == "minor" and p.pitchClass == (k.tonic.pitchClass - 1) % 12
+    if k.sharps < 0 and p.accidental is not None and p.accidental.alter > 0 and not leading_tone:
+        p.getEnharmonic(inPlace=True)   # flat keys: Bb, not A#; but C# stays C# in D minor
 
 
 def events_to_part(events: List[Event], clef_obj, k, tab: bool = False):
@@ -190,12 +194,43 @@ def build_score(notes: List[Note], bpm: float, key_obj=None, title: str = "Trans
     if grand:
         sc.insert(0, layout.StaffGroup(list(sc.parts), symbol="brace"))
     sc = sc.makeNotation()
-    sc.insert(0, metadata.Metadata(title=title))
+    # Without a composer, music21 writes "Music21" in the composer slot of the printed score.
+    sc.insert(0, metadata.Metadata(title=title, composer="Transcribed with Audio2Sheet"))
     return sc, k
+
+
+def pad_parts(sc):
+    """Give every part the same number of measures, padding with full-bar rests.
+
+    A tab part can end a bar earlier than the notation parts (e.g. when the last note is tied over a
+    barline), and MuseScore refuses a score whose parts have different lengths ("Incomplete measure").
+    """
+    from music21 import bar, meter, note, stream
+
+    parts = list(sc.parts)
+    counts = [len(p.getElementsByClass(stream.Measure)) for p in parts]
+    if len(parts) < 2 or len(set(counts)) == 1:
+        return sc
+    target = max(counts)
+    for p, n in zip(parts, counts):
+        measures = p.getElementsByClass(stream.Measure)
+        if n == 0 or n == target:
+            continue
+        last = measures[-1]
+        ts = last.getContextByClass(meter.TimeSignature)
+        length = ts.barDuration.quarterLength if ts else 4.0
+        last.rightBarline = None
+        for i in range(1, target - n + 1):
+            m = stream.Measure(number=last.number + i)
+            m.append(note.Rest(quarterLength=length))
+            p.append(m)
+        m.rightBarline = bar.Barline("final")
+    return sc
 
 
 def write_musicxml(sc, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
+    pad_parts(sc)
     sc.write("musicxml", fp=str(path))
     return path
 
