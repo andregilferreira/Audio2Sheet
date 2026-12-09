@@ -6,6 +6,19 @@
 
 ![Audio2Sheet web app](docs/screenshots/app.png)
 
+## Demo: from recording to score
+Input: the first 16 seconds of [*Romance Anónimo*, played on classical guitar by Jim Greeninger](https://commons.wikimedia.org/wiki/File:Romance_An%C3%B3nimo_(Jeux_interdits).ogg) (public domain, CC0).
+
+```
+python transcribe.py romance.ogg --start 0 --end 16 --tab guitar --chords
+```
+
+Output (first 6 bars of the PDF), with chord symbols, a piano grand staff and guitar tab:
+
+![Score and tab generated from the recording](docs/screenshots/demo-score.png)
+
+This is the raw output, not corrected by hand. A fingerpicked piece where every note rings into the next is hard for automatic transcription, so expect some wrong notes and rhythms.
+
 ## Highlights
 - **Full pipeline:** stem separation (Demucs) → note transcription (basic-pitch, or pyin/CREPE for single melodies) → tempo, key and quantisation (music21) → export.
 - **Chord recognition:** beat-synced chroma features, chord templates and Viterbi smoothing.
